@@ -1,30 +1,38 @@
-// Gemini proxy with model fallback.
-// Order: Flash models best first, then Flash-Lite. GEMINI_MODEL (comma-separated) overrides it.
-// Each model gets its own time limit. Daily/minute quota (429), busy/server errors (408, 5xx),
-// unknown model (404) or a timeout -> try the next model.
+// Gemini proxy with model fallback, tuned for chat latency.
+// Streams NDJSON status lines so the browser can show which model it is waiting for:
+//   {type:"trying", model}  {type:"failed", model, reason}  {type:"done", text, model}  {type:"error", error}
+// GEMINI_MODEL (comma-separated) overrides both model lists.
 
 export const config = { maxDuration: 60 };
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const DEFAULT_MODELS = [
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash",
-  "gemini-3-flash-preview",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite"
-];
-const PER_MODEL_MS = 20000;   // one slow model can't eat the whole budget
-const TOTAL_MS = 50000;       // stay under maxDuration
+
+// chat: Flash-Lite first for speed. feedback: full Flash first for quality, Lite as last resort.
+const PROFILES = {
+  chat: {
+    models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"],
+    thinkingLevel: "minimal",
+    perModelMs: 5000,
+    totalMs: 15000
+  },
+  feedback: {
+    models: ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+    thinkingLevel: "low",
+    perModelMs: 12000,
+    totalMs: 50000            // stay under maxDuration
+  }
+};
 const NEXT_MODEL = new Set([404, 408, 429, 500, 502, 503, 504]);
 
-function modelList() {
+function modelList(defaults, skip) {
   const env = (process.env.GEMINI_MODEL || "")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
-  return env.length ? env : DEFAULT_MODELS;
+  const all = env.length ? env : defaults;
+  // Models the browser saw failing recently are skipped, unless nothing would be left.
+  const usable = all.filter((m) => !(Array.isArray(skip) && skip.includes(m)));
+  return usable.length ? usable : all;
 }
 
 export default async function handler(req, res) {
@@ -37,10 +45,11 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "GEMINI_API_KEY is not configured" });
   }
 
-  const { messages, system } = req.body || {};
+  const { messages, system, task, skip } = req.body || {};
   if (!Array.isArray(messages)) {
     return res.status(400).json({ error: "messages must be an array" });
   }
+  const profile = task === "feedback" ? PROFILES.feedback : PROFILES.chat;
 
   const contents = messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
@@ -48,18 +57,31 @@ export default async function handler(req, res) {
   }));
   const body = JSON.stringify({
     system_instruction: { parts: [{ text: system || "" }] },
-    contents
+    contents,
+    generationConfig: { thinkingConfig: { thinkingLevel: profile.thinkingLevel } }
   });
+
+  res.writeHead(200, {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform"
+  });
+  const send = (event) => res.write(JSON.stringify(event) + "\n");
 
   const started = Date.now();
   const tried = [];
 
-  for (const model of modelList()) {
-    const left = TOTAL_MS - (Date.now() - started);
-    if (left < 3000) break;
+  for (const model of modelList(profile.models, skip)) {
+    const left = profile.totalMs - (Date.now() - started);
+    if (left < 2000) break;
+
+    send({ type: "trying", model });
+    const fail = (reason) => {
+      tried.push(`${model}: ${reason}`);
+      send({ type: "failed", model, reason });
+    };
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(PER_MODEL_MS, left));
+    const timer = setTimeout(() => controller.abort(), Math.min(profile.perModelMs, left));
     try {
       const response = await fetch(`${BASE}/${model}:generateContent`, {
         method: "POST",
@@ -70,27 +92,33 @@ export default async function handler(req, res) {
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        tried.push(`${model}: HTTP ${response.status}`);
+        fail(`HTTP ${response.status}`);
         if (NEXT_MODEL.has(response.status)) continue;
-        return res.status(response.status).json({ error: data?.error?.message || "Gemini API error", tried });
+        console.error("Gemini error", tried, data?.error?.message);
+        send({ type: "error", error: data?.error?.message || "Gemini API error" });
+        return res.end();
       }
 
       const text = (data?.candidates?.[0]?.content?.parts || [])
+        .filter((p) => !p.thought)
         .map((p) => p.text || "")
         .join("")
         .trim();
       if (!text) {
-        tried.push(`${model}: empty answer`);
+        fail("empty answer");
         continue;
       }
-      return res.status(200).json({ text, model });
+      console.log("Gemini:", model, `${Date.now() - started}ms`, tried);
+      send({ type: "done", text, model });
+      return res.end();
     } catch (error) {
-      tried.push(`${model}: ${error.name === "AbortError" ? "timeout" : "network error"}`);
+      fail(error.name === "AbortError" ? "timeout" : "network error");
     } finally {
       clearTimeout(timer);
     }
   }
 
   console.error("Gemini: no model answered", tried);
-  return res.status(503).json({ error: "No Gemini model answered in time. Please try again.", tried });
+  send({ type: "error", error: "No Gemini model answered in time. Please try again." });
+  return res.end();
 }

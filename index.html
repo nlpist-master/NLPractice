@@ -302,34 +302,65 @@
       }
     ];
 
-async function callGemini(messages, system) {
-  // Never wait forever: the server tries several models within ~50s.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 65000);
-  let response;
+// Models that just failed are skipped for 10 minutes, so the next message doesn't wait for them again.
+const COOLDOWN_KEY = "nlp_model_cooldown";
+const COOLDOWN_MS = 10 * 60 * 1000;
+
+function readCooldown() {
   try {
-    response = await fetch("/api/gemini", {
+    const saved = JSON.parse(localStorage.getItem(COOLDOWN_KEY)) || {};
+    return Object.fromEntries(Object.entries(saved).filter(([, until]) => until > Date.now()));
+  } catch { return {}; }
+}
+
+function setCooldown(model, failed) {
+  const map = readCooldown();
+  if (failed) map[model] = Date.now() + COOLDOWN_MS;
+  else delete map[model];
+  try { localStorage.setItem(COOLDOWN_KEY, JSON.stringify(map)); } catch {}
+}
+
+const modelLabel = (id) => id.replace(/^gemini-/, "Gemini ").replace(/-preview$/, "").replace(/-/g, " ");
+
+// task: "chat" | "feedback". onModel is called with each model the server is waiting for.
+async function callGemini(messages, system, task, onModel) {
+  // Never wait forever: slightly above the server's total budget for this task.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), task === "feedback" ? 55000 : 18000);
+  try {
+    const response = await fetch("/api/gemini", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        messages,
-        system
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages, system, task, skip: Object.keys(readCooldown()) }),
       signal: controller.signal
     });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || "API error");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        const event = JSON.parse(line);
+        if (event.type === "trying") onModel?.(event.model);
+        else if (event.type === "failed") setCooldown(event.model, true);
+        else if (event.type === "done") { setCooldown(event.model, false); return event.text; }
+        else if (event.type === "error") throw new Error(event.error);
+      }
+    }
+    throw new Error("Connection closed without an answer");
   } finally {
     clearTimeout(timer);
   }
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(data?.error || "API error");
-  }
-
-  return data.text || "";
 }
 
     function buildClientSystemPrompt(client) {
@@ -441,6 +472,8 @@ async function callGemini(messages, system) {
       const [input, setInput] = useState("");
       const [sending, setSending] = useState(false);
       const [chatError, setChatError] = useState(null);
+      const [waitingModel, setWaitingModel] = useState(null);
+      const [waitSeconds, setWaitSeconds] = useState(0);
       const [seconds, setSeconds] = useState(0);
       const [feedback, setFeedback] = useState(null);
       const [feedbackLoading, setFeedbackLoading] = useState(false);
@@ -458,6 +491,13 @@ async function callGemini(messages, system) {
       }, [screen]);
 
       useEffect(() => {
+        if (!sending) return;
+        setWaitSeconds(0);
+        const id = setInterval(() => setWaitSeconds((s) => s + 1), 1000);
+        return () => clearInterval(id);
+      }, [sending]);
+
+      useEffect(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }, [messages, sending]);
 
@@ -469,6 +509,8 @@ async function callGemini(messages, system) {
           { role: "assistant", content: client.opening },
         ]);
         setSeconds(0);
+        setInput("");
+        setChatError(null);
         setFeedback(null);
         setFeedbackError(null);
         setScreen("chat");
@@ -483,13 +525,18 @@ async function callGemini(messages, system) {
         const newHistory = [...apiHistory, { role: "user", content: text }];
         setMessages(newDisplay);
         setApiHistory(newHistory);
+        setWaitingModel(null);
         setSending(true);
         try {
-          const reply = await callGemini(newHistory, buildClientSystemPrompt(selectedClient));
+          const reply = await callGemini(newHistory, buildClientSystemPrompt(selectedClient), "chat", setWaitingModel);
           setMessages((m) => [...m, { role: "client", text: reply || "..." }]);
           setApiHistory((h) => [...h, { role: "assistant", content: reply || "..." }]);
         } catch (err) {
-          setChatError("שגיאה בתקשורת עם AI. אנא נסה שוב.");
+          // Undo the unanswered message and put it back in the box, ready to resend.
+          setMessages(messages);
+          setApiHistory(apiHistory);
+          setInput(text);
+          setChatError("לא התקבלה תשובה. ההודעה חזרה לתיבה, אפשר לשלוח שוב.");
         } finally {
           setSending(false);
         }
@@ -501,7 +548,7 @@ async function callGemini(messages, system) {
         setFeedbackLoading(true);
         const transcript = messages.map((m) => `${m.role}: ${m.text}`).join("\n");
         try {
-          const raw = await callGemini([{ role: "user", content: transcript }], buildFeedbackPrompt(selectedClient));
+          const raw = await callGemini([{ role: "user", content: transcript }], buildFeedbackPrompt(selectedClient), "feedback");
           const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
           setFeedback(parsed);
         } catch (err) {
@@ -609,8 +656,19 @@ async function callGemini(messages, system) {
                     <div className={"bubble " + m.role}>{m.text}</div>
                   </div>
                 ))}
-                {sending && <div className="bubble client typing">מקליד/ה...</div>}
+                {sending && (
+                  <div className="bubble client typing">
+                    מקליד/ה... ({waitSeconds} שנ׳)
+                    {waitingModel && <div style={{ fontSize: 11 }}>ממתין ל-<bdi>{modelLabel(waitingModel)}</bdi></div>}
+                  </div>
+                )}
               </div>
+
+              {chatError && (
+                <div className="chat-error" role="alert">
+                  <Icon name="alert-circle" size={15} /> {chatError}
+                </div>
+              )}
 
               <div className="chat-input-row">
                 <textarea
