@@ -57,16 +57,20 @@ GEMINI_API_KEY=your_api_key_here
 
 This project is based on a static frontend plus a serverless API. The simplest way to run it is with Vercel:
 
+Put the key in a `.env.local` file in the project root (it is ignored by Git), then run from the project root:
+
 ```bash
 npm install -g vercel
-vercel
+vercel dev
 ```
 
-Then configure the `GEMINI_API_KEY` environment variable in the Vercel dashboard or via a local `.env.local` file when using a compatible development setup.
+On the first run the Vercel CLI may ask you to log in and link the folder to a project.
+
+Note: `vercel` without `dev` does not run the project locally; it creates a deployment in the cloud.
 
 ### 3) Open the application
 
-Once the project is running, open the generated Vercel URL or your local server address to start practicing.
+Open the local address that `vercel dev` prints (usually http://localhost:3000) to start practicing.
 
 ## Usage Flow
 
