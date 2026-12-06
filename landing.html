@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NLPractice – המעבדה לתרגול שיחות NLP</title>
+<meta name="description" content="סביבת מעבדה לסטודנטים ל-NLP: מתרגלים שיחה עם לקוח מדומה ב-AI, מקבלים משוב, ובונים ביטחון לפני הפגישה האמיתית.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nlpractice.vercel.app/landing.html">
+<meta property="og:title" content="NLPractice – המעבדה לתרגול שיחות NLP">
+<meta property="og:description" content="מתרגלים, טועים, ומנסים שוב. לפני שיושבים מול אדם אמיתי.">
+<meta property="og:image" content="https://nlpractice.vercel.app/og-image.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Assistant:wght@400;600;700&display=swap">
+<style>
+  :root {
+    --ink: #1E2A32; --ink-2: #263643; --paper: #F6F1E7; --paper-2: #EFE8D8;
+    --amber: #D9A45B; --teal: #7FB3AA; --light: #F3EFE6; --dark: #253038; --muted: #9FB0B8;
+    --serif: 'Frank Ruhl Libre', serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { font-family: 'Assistant', sans-serif; background: var(--ink); color: var(--light); line-height: 1.7; overflow-x: hidden; }
+  h1, h2, h3 { font-family: var(--serif); line-height: 1.2; }
+  h2 { font-size: clamp(28px, 4.5vw, 44px); font-weight: 900; margin-bottom: 14px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+  section { padding: 84px 0; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 600px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+
+  nav { display: flex; justify-content: space-between; align-items: center; padding-top: 20px; }
+  .logo { font-family: var(--serif); font-weight: 700; font-size: 22px; }
+  .btn { display: inline-block; background: var(--amber); color: var(--ink); text-decoration: none; font-weight: 700; font-size: 18px; padding: 15px 36px; border-radius: 999px; transition: transform .15s, box-shadow .15s; box-shadow: 0 10px 30px rgba(217,164,91,.28); }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 16px 38px rgba(217,164,91,.42); }
+  .btn-small { font-size: 14px; padding: 8px 20px; box-shadow: none; }
+
+  .hero { position: relative; display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center; padding: 70px 0 90px; }
+  .hero h1 { font-size: clamp(40px, 6.4vw, 72px); font-weight: 900; }
+  .hero h1 em { font-style: normal; color: var(--amber); }
+  .hero .sub { margin: 24px 0 34px; font-size: 20px; }
+  .note { display: block; margin-top: 16px; color: var(--muted); font-size: 14px; }
+
+  /* Hero: two chairs of a session, drawn as breathing rings */
+  .rings { position: relative; aspect-ratio: 1; max-width: 400px; width: 100%; margin: 0 auto; }
+  .ring { position: absolute; border-radius: 50%; border: 1px solid rgba(217,164,91,.3); animation: breathe 7s ease-in-out infinite; }
+  .ring:nth-child(1) { inset: 0; }
+  .ring:nth-child(2) { inset: 12%; border-color: rgba(127,179,170,.35); animation-delay: -2s; }
+  .ring:nth-child(3) { inset: 24%; animation-delay: -4s; background: radial-gradient(circle, rgba(217,164,91,.16), transparent 70%); }
+  @keyframes breathe { 50% { transform: scale(1.045); opacity: .55; } }
+  .quote { position: absolute; padding: 13px 18px; border-radius: 18px; font-size: 15px; max-width: 74%; box-shadow: 0 14px 34px rgba(0,0,0,.28); }
+  .quote.q1 { top: 20%; left: 0; background: var(--paper); color: var(--dark); border-bottom-left-radius: 4px; }
+  .quote.q2 { bottom: 22%; right: 0; background: var(--amber); color: var(--ink); font-weight: 700; border-bottom-right-radius: 4px; }
+
+  .paper { background: var(--paper); color: var(--dark); }
+  .paper .sub { color: #5A6169; }
+
+  .fears { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; margin-top: 40px; }
+  .fear { background: var(--ink-2); border-radius: 18px; padding: 26px; }
+  .fear h3 { font-size: 22px; margin-bottom: 10px; color: var(--amber); }
+  .fear p { color: var(--light); opacity: .85; }
+
+  /* Experiment */
+  .lab { margin-top: 36px; max-width: 720px; background: #fff; border-radius: 22px; padding: 24px; box-shadow: 0 24px 60px rgba(30,42,50,.14); }
+  .msg { padding: 13px 18px; border-radius: 18px; max-width: 84%; width: fit-content; margin-bottom: 12px; }
+  .msg.client { background: var(--paper-2); border-bottom-right-radius: 4px; }
+  .msg.me { background: var(--ink); color: var(--light); margin-right: auto; border-bottom-left-radius: 4px; }
+  .who { font-size: 13px; color: #6B7680; margin-bottom: 4px; }
+  .choices { display: grid; gap: 10px; margin-top: 20px; }
+  .choice { font: inherit; text-align: right; background: none; color: var(--dark); border: 1.5px solid rgba(37,48,56,.2); border-radius: 14px; padding: 13px 18px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .choice:hover { border-color: var(--amber); background: #FBF6EC; }
+  .choice[aria-pressed="true"] { border-color: var(--ink); background: var(--paper); font-weight: 700; }
+  .insight { border-right: 4px solid var(--teal); padding: 4px 16px; margin-top: 16px; }
+  .fine { font-size: 13px; color: #6B7680; margin-top: 14px; }
+
+  .steps { list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 28px; margin-top: 44px; }
+  .steps li { counter-increment: s; border-top: 2px solid rgba(217,164,91,.4); padding-top: 18px; }
+  .steps li::before { content: counter(s); font-family: var(--serif); font-size: 44px; font-weight: 900; color: var(--amber); display: block; line-height: 1; margin-bottom: 12px; }
+  .steps h3 { font-size: 22px; margin-bottom: 8px; }
+  .steps p { color: var(--muted); }
+
+  .clients { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-top: 40px; }
+  .persona { background: #fff; border-radius: 18px; padding: 22px 18px; text-align: center; }
+  .persona svg { width: 78px; height: 78px; margin-bottom: 10px; }
+  .persona h3 { font-size: 19px; }
+  .persona small { display: block; color: #6B7680; margin-bottom: 10px; }
+  .persona p { font-size: 15px; }
+
+  .report { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
+  .report ul { list-style: none; margin-top: 24px; }
+  .report li { padding: 12px 0; border-bottom: 1px solid rgba(246,241,231,.1); }
+  .report li b { color: var(--teal); }
+  .sheet { background: var(--paper); color: var(--dark); border-radius: 20px; padding: 26px; transform: rotate(-1.5deg); box-shadow: 0 30px 60px rgba(0,0,0,.35); }
+  .sheet h3 { margin-bottom: 14px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+  .stat { background: var(--ink); color: var(--light); border-radius: 14px; text-align: center; padding: 12px; font-size: 13px; }
+  .stat strong { display: block; font-size: 30px; color: var(--amber); }
+  .sheet p { margin-top: 12px; font-size: 15px; }
+  .chip { display: inline-block; background: rgba(37,48,56,.08); border-radius: 999px; padding: 4px 14px; font-size: 14px; }
+
+  details { border-bottom: 1px solid rgba(37,48,56,.15); padding: 18px 0; max-width: 720px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 18px; }
+  details p { margin-top: 10px; color: #4A5158; }
+
+  .final { text-align: center; padding: 110px 0; background: radial-gradient(ellipse at 50% 100%, rgba(217,164,91,.22), transparent 65%); }
+  .final .sub { margin: 0 auto 34px; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
+  footer a { color: var(--teal); }
+
+  @media (max-width: 800px) {
+    .hero, .report { grid-template-columns: 1fr; }
+    .hero { padding-top: 48px; text-align: center; }
+    .hero .sub { margin-inline: auto; }
+    section { padding: 60px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <nav>
+    <span class="logo">NLPractice</span>
+    <a class="btn btn-small" href="https://nlpractice.vercel.app/">כניסה למעבדה</a>
+  </nav>
+  <div class="hero">
+    <div>
+      <h1>את הטעות הראשונה<br><em>עושים במעבדה.</em></h1>
+      <p class="sub">למדתם את הטכניקות. עכשיו צריך מקום לנסות אותן. NLPractice היא סביבת תרגול לסטודנטים ל-NLP: שיחה חופשית בעברית עם לקוח מדומה, ומשוב מפורט בסופה.</p>
+      <a class="btn" href="https://nlpractice.vercel.app/">התחילו שיחת תרגול</a>
+      <span class="note">בלי הרשמה ובלי התקנה. נכנסים מהדפדפן ובוחרים לקוח.</span>
+    </div>
+    <div class="rings" aria-hidden="true">
+      <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+      <div class="quote q1">"נגיד שהכול בסדר, פשוט קצת עמוס לאחרונה."</div>
+      <div class="quote q2">ומה אתם שואלים עכשיו?</div>
+    </div>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <h2>הרגע שבו הראש מתרוקן</h2>
+    <p class="sub">בכיתה זה נראה ברור. מול אדם אמיתי זה אחרת, וביטחון נבנה רק מחזרות.</p>
+    <div class="fears">
+      <div class="fear"><h3>"מה אם אתקע?"</h3><p>כאן מותר לשתוק, לחשוב, למחוק ולנסח מחדש. אף אחד לא יושב מולכם ומחכה.</p></div>
+      <div class="fear"><h3>"מה אם אגיד משהו לא נכון?"</h3><p>הלקוח מדומה. טעות לא פוגעת באף אדם, והיא בדיוק החומר שממנו לומדים.</p></div>
+      <div class="fear"><h3>"אין לי עם מי לתרגל"</h3><p>לא צריך לתאם עם חבר מהכיתה. נכנסים מתי שנוח ופותחים שיחה.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="paper">
+  <div class="wrap">
+    <h2>ניסוי קצר: אותו לקוח, שתי שאלות</h2>
+    <p class="sub">בחרו איך הייתם פותחים, וראו מה זה עושה לשיחה.</p>
+    <div class="lab">
+      <div class="who">דני, 34, מנהל צוות בהייטק</div>
+      <div class="msg client">נגיד שהכול בסדר, פשוט קצת עמוס לאחרונה.</div>
+      <div id="result" aria-live="polite"></div>
+      <div class="choices">
+        <button type="button" class="choice" aria-pressed="false" data-k="closed">"אז אתה בלחץ בעבודה?"</button>
+        <button type="button" class="choice" aria-pressed="false" data-k="open">"כשאתה אומר 'עמוס', איך זה נראה ביום רגיל שלך?"</button>
+      </div>
+      <p class="fine">הדגמה כתובה מראש. באפליקציה אתם כותבים בחופשיות והלקוח עונה בזמן אמת.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>שלושה צעדים, וחוזרים</h2>
+    <ol class="steps">
+      <li><h3>בוחרים לקוח</h3><p>חמש דמויות, לכל אחת סיפור, אתגר וסגנון דיבור משלה.</p></li>
+      <li><h3>מנהלים שיחה</h3><p>כותבים כמו בפגישה. שעון רץ ברקע ועוזר להתרגל לקצב של מפגש.</p></li>
+      <li><h3>קוראים את המשוב</h3><p>רואים מה עבד ומה כדאי לחזק, ומנסים שוב.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="paper">
+  <div class="wrap">
+    <h2>חמישה לקוחות שלא עושים הנחות</h2>
+    <p class="sub">אחד סגור, אחד מדבר בלי הפסקה, אחד מתגונן. כל שיחה דורשת מכם משהו אחר.</p>
+    <div class="clients" id="clients"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap report">
+    <div>
+      <h2>לא רק מרגישים שהשתפרתם. רואים את זה.</h2>
+      <p class="sub">בסיום השיחה ה-AI מנתח את התמלול ומחזיר:</p>
+      <ul>
+        <li><b>שאלות פתוחות מול סגורות</b> – כמה שאלתם מכל סוג</li>
+        <li><b>טכניקות שזוהו</b> – במה השתמשתם בפועל</li>
+        <li><b>נקודות חוזקה</b> – מה לשמר</li>
+        <li><b>נקודות לחיזוק</b> – על מה לעבוד בפעם הבאה</li>
+        <li><b>תקציר המפגש</b> – התמונה הכוללת</li>
+      </ul>
+    </div>
+    <div class="sheet">
+      <h3>סיכום סשן <span class="chip">דוגמה להמחשה</span></h3>
+      <div class="stats">
+        <div class="stat"><strong>6</strong>שאלות פתוחות</div>
+        <div class="stat"><strong>3</strong>שאלות סגורות</div>
+      </div>
+      <span class="chip">שיקוף</span> <span class="chip">מטה-מודל</span> <span class="chip">ראפור</span>
+      <p><b>חוזקה:</b> חזרת על המילים של הלקוח לפני ששאלת הלאה.</p>
+      <p><b>לחיזוק:</b> להשאיר רגע של שקט לפני השאלה הבאה.</p>
+    </div>
+  </div>
+</section>
+
+<section class="paper">
+  <div class="wrap">
+    <h2>לפני שנכנסים</h2>
+    <details><summary>זה מחליף תרגול עם אנשים או הדרכה?</summary><p>לא. זו מעבדה להתאמן בה בין השיעורים. המשוב נוצר על ידי AI, עלול לטעות, ולא מחליף מדריך מוסמך.</p></details>
+    <details><summary>אפשר להעלות מקרה אמיתי שפגשתי?</summary><p>אל תכתבו פרטים מזהים של אנשים אמיתיים. תוכן השיחה נשלח לשירות ה-AI של Google (Gemini) כדי לייצר תשובות.</p></details>
+    <details><summary>השיחות נשמרות?</summary><p>האפליקציה לא שומרת היסטוריה. רענון של הדף מוחק את השיחה, אז העתיקו משוב שתרצו לשמור.</p></details>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <h2>הפגישה הראשונה שלכם<br>לא חייבת להיות הפעם הראשונה</h2>
+    <p class="sub">בחרו לקוח, שאלו שאלה אחת, וראו לאן זה הולך.</p>
+    <a class="btn" href="https://nlpractice.vercel.app/">כניסה למעבדה</a>
+  </div>
+</section>
+</main>
+
+<footer>NLPractice · <a href="https://nlpractice.vercel.app/">nlpractice.vercel.app</a></footer>
+
+<script>
+  const RESULTS = {
+    closed: {
+      q: "אז אתה בלחץ בעבודה?",
+      a: "כן, קצת. כמו כולם.",
+      tip: "שאלה סגורה: אפשר לענות עליה במילה, והשיחה נעצרת. נסו את השאלה השנייה."
+    },
+    open: {
+      q: "כשאתה אומר 'עמוס', איך זה נראה ביום רגיל שלך?",
+      a: "...אני נשאר אחרון. כל מה שנופל בין הכיסאות מגיע אליי, ואני לא באמת יודע להגיד לא.",
+      tip: "שאלה פתוחה, במילה של הלקוח עצמו: היא מזמינה תיאור, ופתאום יש על מה לעבוד."
+    }
+  };
+  const result = document.getElementById("result");
+  const buttons = document.querySelectorAll(".choice");
+  buttons.forEach(btn => btn.addEventListener("click", () => {
+    const r = RESULTS[btn.dataset.k];
+    buttons.forEach(b => b.setAttribute("aria-pressed", b === btn));
+    result.replaceChildren(...[["msg me", r.q], ["msg client", r.a], ["insight", r.tip]].map(([cls, text]) => {
+      const el = document.createElement("div");
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    }));
+  }));
+
+  // name, role, challenge, skin, hair color, background — mirrors CLIENTS in index.html
+  const HAIR = {
+    short: '<path d="M22 42Q22 12 50 12Q78 12 78 42L78 30Q78 18 50 18Q22 18 22 30Z"/>',
+    wavy: '<path d="M20 44Q18 14 50 12Q82 14 80 44L79 32Q76 20 68 24Q64 16 50 16Q36 16 32 24Q24 20 21 32Z"/>',
+    curly: '<path d="M23 40Q22 14 50 13Q78 14 77 40L77 28Q78 16 50 17Q22 16 23 28Z"/><circle cx="26" cy="26" r="6"/><circle cx="36" cy="17" r="6.5"/><circle cx="50" cy="14" r="7"/><circle cx="64" cy="17" r="6.5"/><circle cx="74" cy="26" r="6"/>',
+    sides: '<path d="M21 34Q20 20 30 15Q26 24 27 36Z"/><path d="M79 34Q80 20 70 15Q74 24 73 36Z"/>'
+  };
+  [
+    ["דני, 34", "מנהל צוות בהייטק", "שחוק ומתקשה להציב גבולות. עונה בקצרה.", "#EDB98A", "short", "#4A312C", "#D9A45B"],
+    ["אבי, 45", "יועץ עסקי", "תקוע בהחלטות. מתפזר ומתחמק בבדיחות.", "#D08B5B", "wavy", "#724133", "#7FB3AA"],
+    ["יוסי, 28", "סטודנט לרפואה", "חרדת ביצוע. רגיש ומצטדק.", "#EDB98A", "curly", "#2C1B18", "#D9A45B"],
+    ["משה, 52", "בעל מוסך", "זוגיות תקועה. ישיר ומתגונן מהר.", "#AE5D29", "sides", "#E8E1E1", "#7FB3AA"],
+    ["רועי, 39", "מאמן כושר", "פוחד משינוי קריירה. קופץ בין נושאים.", "#FFDBB4", "short", "#2C1B18", "#D9A45B"]
+  ].forEach(([name, role, text, skin, style, hair, bg]) => {
+    document.getElementById("clients").insertAdjacentHTML("beforeend", `
+      <article class="persona">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <clipPath id="c"><circle cx="50" cy="50" r="50"/></clipPath>
+          <g clip-path="url(#c)">
+            <rect width="100" height="100" fill="${bg}"/>
+            <path d="M50 66C30 66 18 84 18 100L82 100C82 84 70 66 50 66Z" fill="${skin}"/>
+            <g fill="${skin}"><circle cx="25" cy="48" r="4.5"/><circle cx="75" cy="48" r="4.5"/><circle cx="50" cy="42" r="23"/></g>
+            <g fill="${hair}">${HAIR[style]}</g>
+            <g fill="#2A2320"><circle cx="41.5" cy="44" r="1.8"/><circle cx="58.5" cy="44" r="1.8"/></g>
+            <path d="M41 58Q50 63 59 58" stroke="#5A3A30" stroke-width="2" fill="none" stroke-linecap="round"/>
+          </g>
+        </svg>
+        <h3>${name}</h3><small>${role}</small><p>${text}</p>
+      </article>`);
+  });
+</script>
+</body>
+</html>
