@@ -24,6 +24,11 @@ const PROFILES = {
 };
 const NEXT_MODEL = new Set([404, 408, 429, 500, 502, 503, 504]);
 
+// The models sometimes slip Arabic (or other) letters into Hebrew text.
+// We ask them not to, and reject an answer that still has letters other than Hebrew or Latin.
+const LANGUAGE_RULE = "כתוב בעברית תקנית בלבד. אסור לשלב אותיות או מילים בערבית או בשפה אחרת (מונחים מקצועיים באנגלית מותרים).";
+const FOREIGN_WORD = /(?:(?![\p{Script=Hebrew}\p{Script=Latin}])\p{L}\p{M}*)+/gu;
+
 function modelList(defaults, skip) {
   const env = (process.env.GEMINI_MODEL || "")
     .split(",")
@@ -56,7 +61,8 @@ export default async function handler(req, res) {
     parts: [{ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) }]
   }));
   const body = JSON.stringify({
-    system_instruction: { parts: [{ text: system || "" }] },
+    system_instruction: { parts: [{ text: `${system || ""}
+${LANGUAGE_RULE}` }] },
     contents,
     generationConfig: { thinkingConfig: { thinkingLevel: profile.thinkingLevel } }
   });
@@ -69,8 +75,11 @@ export default async function handler(req, res) {
 
   const started = Date.now();
   const tried = [];
+  let backup = null;           // cleaned answer, used only if no model returns a clean one
 
-  for (const model of modelList(profile.models, skip)) {
+  const queue = [...modelList(profile.models, skip)];
+  while (queue.length) {
+    const model = queue.shift();
     const left = profile.totalMs - (Date.now() - started);
     if (left < 2000) break;
 
@@ -93,6 +102,7 @@ export default async function handler(req, res) {
 
       if (!response.ok) {
         fail(`HTTP ${response.status}`);
+        if (backup) break;
         if (NEXT_MODEL.has(response.status)) continue;
         console.error("Gemini error", tried, data?.error?.message);
         send({ type: "error", error: data?.error?.message || "Gemini API error" });
@@ -106,18 +116,39 @@ export default async function handler(req, res) {
         .trim();
       if (!text) {
         fail("empty answer");
+        if (backup) break;
         continue;
+      }
+      const cleaned = text.replace(FOREIGN_WORD, "").replace(/ {2,}/g, " ");
+      if (cleaned !== text) {
+        // One quick retry on the same model; a second slip is sent cleaned rather than kept waiting.
+        // Not reported as "failed": the model works, so the browser shouldn't skip it next time.
+        tried.push(`${model}: foreign letters`);
+        if (!backup) {
+          backup = { type: "done", text: cleaned, model };
+          queue.unshift(model);
+          continue;
+        }
+        console.log("Gemini: sending cleaned answer", tried);
+        send({ type: "done", text: cleaned, model });
+        return res.end();
       }
       console.log("Gemini:", model, `${Date.now() - started}ms`, tried);
       send({ type: "done", text, model });
       return res.end();
     } catch (error) {
       fail(error.name === "AbortError" ? "timeout" : "network error");
+      if (backup) break;
     } finally {
       clearTimeout(timer);
     }
   }
 
+  if (backup) {
+    console.log("Gemini: sending cleaned answer", tried);
+    send(backup);
+    return res.end();
+  }
   console.error("Gemini: no model answered", tried);
   send({ type: "error", error: "No Gemini model answered in time. Please try again." });
   return res.end();
