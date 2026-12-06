@@ -1,0 +1,6 @@
+API Key.txt
+.env
+.env.*
+!.env.example
+.vercel/
+node_modules/
