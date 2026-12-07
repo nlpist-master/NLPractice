@@ -58,7 +58,9 @@
     .shell { max-width: 980px; margin: 0 auto; padding: 20px 24px 60px; }
 
     .topbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 22px; }
-    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; background: none; border: none; padding: 0; color: inherit; font: inherit; text-align: right; cursor: pointer; }
+    .brand:hover:not(:disabled) .brand-mark { background: rgba(217,164,91,0.15); }
+    .brand:disabled { cursor: default; }
     .brand-mark {
       width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--amber);
       display: flex; align-items: center; justify-content: center; color: var(--amber);
@@ -651,18 +653,25 @@ async function callGemini(messages, system, task, onModel) {
         }
       }
 
+      function goHome() {
+        // Leaving a chat loses it, so ask first once the trainee has written something.
+        if (screen === "chat" && messages.some((m) => m.role === "user") && !window.confirm("לחזור לדף הבית? השיחה הנוכחית תימחק.")) return;
+        setScreen("home");
+      }
+
       const stepIndex = { home: 0, choose: 1, chat: 2, summary: 3 }[screen];
 
       return (
         <div className="shell">
           <div className="topbar">
-            <div className="brand">
+            {/* Disabled while waiting for the model, so a late answer can't land in another session. */}
+            <button type="button" className="brand" onClick={goHome} disabled={sending || feedbackLoading} aria-label="חזרה לדף הבית" title="חזרה לדף הבית">
               <span className="brand-mark"><Icon name="ear" size={16} /></span>
               <div>
                 <div className="brand-word">NLPractice</div>
                 <div className="brand-sub">מרחב תרגול למאמני NLP</div>
               </div>
-            </div>
+            </button>
             <Stepper current={stepIndex} />
           </div>
 
