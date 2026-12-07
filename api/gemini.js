@@ -1,6 +1,7 @@
 // Gemini proxy with model fallback, tuned for chat latency.
 // Streams NDJSON status lines so the browser can show which model it is waiting for:
-//   {type:"trying", model}  {type:"failed", model, reason}  {type:"done", text, model}  {type:"error", error}
+//   {type:"trying", model}  {type:"failed", model, reason, limit?}  {type:"done", text, model}  {type:"error", error}
+//   {type:"limit", kind, retryAfterSec}  — every model is over quota. kind: "minute" | "day" | "unknown".
 // GEMINI_MODEL (comma-separated) overrides both model lists.
 
 export const config = { maxDuration: 60 };
@@ -29,6 +30,32 @@ const NEXT_MODEL = new Set([404, 408, 429, 500, 502, 503, 504]);
 const LANGUAGE_RULE = "כתוב בעברית תקנית בלבד. אסור לשלב אותיות או מילים בערבית או בשפה אחרת (מונחים מקצועיים באנגלית מותרים).";
 const FOREIGN_WORD = /(?:(?![\p{Script=Hebrew}\p{Script=Latin}])\p{L}\p{M}*)+/gu;
 
+// Daily quotas reset at midnight Pacific time.
+function secondsToPacificMidnight() {
+  const [h, m, s] = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Los_Angeles", hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit"
+  }).format(new Date()).split(":").map(Number);
+  return 86400 - ((h % 24) * 3600 + m * 60 + s);
+}
+
+// Reads which quota a 429 hit. On a daily quota Google's retryDelay is misleading, so it is ignored.
+function readLimit(error) {
+  const details = error?.details || [];
+  const ids = details.flatMap((d) => d.violations || []).map((v) => v.quotaId || "").join(" ");
+  const delay = parseFloat(details.find((d) => d.retryDelay)?.retryDelay);
+  const retry = delay > 0 ? Math.ceil(delay) : null;
+  if (/PerDay/i.test(ids)) return { kind: "day", retryAfterSec: secondsToPacificMidnight() };
+  if (/PerMinute/i.test(ids)) return { kind: "minute", retryAfterSec: retry || 60 };
+  return { kind: "unknown", retryAfterSec: retry };
+}
+
+// The limit to report: the one that frees up first.
+function soonest(limits) {
+  const timed = limits.filter((l) => l.retryAfterSec).sort((a, b) => a.retryAfterSec - b.retryAfterSec);
+  const { kind, retryAfterSec } = timed[0] || limits[0];
+  return { type: "limit", kind, retryAfterSec };
+}
+
 function modelList(defaults, skip) {
   const env = (process.env.GEMINI_MODEL || "")
     .split(",")
@@ -50,7 +77,7 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "GEMINI_API_KEY is not configured" });
   }
 
-  const { messages, system, task, skip } = req.body || {};
+  const { messages, system, task, skip, limits } = req.body || {};
   if (!Array.isArray(messages)) {
     return res.status(400).json({ error: "messages must be an array" });
   }
@@ -77,16 +104,24 @@ ${LANGUAGE_RULE}` }] },
   const tried = [];
   let backup = null;           // cleaned answer, used only if no model returns a clean one
 
-  const queue = [...modelList(profile.models, skip)];
+  // Models the browser knows are over quota are not called again until they free up.
+  const all = modelList(profile.models);
+  const limited = new Map(
+    (Array.isArray(limits) ? limits : [])
+      .filter((l) => all.includes(l?.model) && l.retryAfterSec > 0)
+      .map((l) => [l.model, l])
+  );
+  const open = all.filter((m) => !limited.has(m));
+  const queue = open.length ? modelList(open, skip) : [];
   while (queue.length) {
     const model = queue.shift();
     const left = profile.totalMs - (Date.now() - started);
     if (left < 2000) break;
 
     send({ type: "trying", model });
-    const fail = (reason) => {
+    const fail = (reason, limit) => {
       tried.push(`${model}: ${reason}`);
-      send({ type: "failed", model, reason });
+      send({ type: "failed", model, reason, limit });
     };
 
     const controller = new AbortController();
@@ -101,7 +136,13 @@ ${LANGUAGE_RULE}` }] },
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        fail(`HTTP ${response.status}`);
+        const limit = response.status === 429 ? readLimit(data?.error) : undefined;
+        if (limit) {
+          limited.set(model, limit);
+          // Logged in full so the quota names can be checked against a real response.
+          console.warn("Gemini limit", model, JSON.stringify(data?.error?.details));
+        }
+        fail(`HTTP ${response.status}`, limit);
         if (backup) break;
         if (NEXT_MODEL.has(response.status)) continue;
         console.error("Gemini error", tried, data?.error?.message);
@@ -150,6 +191,10 @@ ${LANGUAGE_RULE}` }] },
     return res.end();
   }
   console.error("Gemini: no model answered", tried);
+  if (all.every((m) => limited.has(m))) {
+    send(soonest(all.map((m) => limited.get(m))));
+    return res.end();
+  }
   send({ type: "error", error: "No Gemini model answered in time. Please try again." });
   return res.end();
 }

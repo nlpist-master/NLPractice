@@ -188,6 +188,16 @@
     .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .chat-error { margin-top: 10px; color: #E39B8E; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 
+    .limits-panel { margin-top: 24px; background: var(--ink-2); border-radius: 16px; padding: 14px 16px; font-size: 12.5px; }
+    .limits-panel h3 { font-size: 14px; margin-bottom: 8px; }
+    .limits-row { padding: 8px 0; border-top: 1px solid rgba(246,241,231,0.08); }
+    .limits-quota { color: var(--muted); font-size: 11.5px; }
+    .limits-ok { color: var(--teal); }
+    .limits-blocked { color: #E39B8E; font-weight: 700; }
+    .limits-note { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 8px 0 0; }
+    /* Wide screens: beside the 980px column. Narrower: below the content. */
+    @media (min-width: 1440px) { .limits-panel { position: fixed; top: 100px; left: 16px; width: 190px; margin: 0; } }
+
     .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 28px; }
     @media (max-width: 640px) { .summary-grid { grid-template-columns: repeat(2, 1fr); } }
     .stat-card { background: var(--ink-2); border-radius: 16px; padding: 18px; text-align: center; }
@@ -320,6 +330,48 @@ function setCooldown(model, failed) {
   try { localStorage.setItem(COOLDOWN_KEY, JSON.stringify(map)); } catch {}
 }
 
+// Models over quota, remembered until they free up: { model: { kind, until } }.
+const LIMITS_KEY = "nlp_model_limits";
+
+// Free-tier quotas as shown in AI Studio on 2026-11-11 (fixed numbers, not live usage).
+const MODEL_QUOTAS = {
+  "gemini-3.5-flash-lite": { rpm: 15, rpd: 500 },
+  "gemini-3.1-flash-lite": { rpm: 15, rpd: 500 },
+  "gemini-3.6-flash": { rpm: 5, rpd: 20 },
+  "gemini-3-flash-preview": { rpm: 5, rpd: 20 },
+  "gemini-3.5-flash": null,
+};
+
+function readLimits() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LIMITS_KEY)) || {};
+    return Object.fromEntries(Object.entries(saved).filter(([, l]) => l.until > Date.now()));
+  } catch { return {}; }
+}
+
+function setLimit(model, limit) {
+  const map = readLimits();
+  if (limit) map[model] = { kind: limit.kind, until: Date.now() + limit.retryAfterSec * 1000 };
+  else delete map[model];
+  try { localStorage.setItem(LIMITS_KEY, JSON.stringify(map)); } catch {}
+}
+
+function formatWait(until) {
+  const sec = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+  if (sec < 120) return `בעוד ${sec} שניות`;
+  if (sec < 3600) return `בעוד ${Math.ceil(sec / 60)} דקות`;
+  const date = new Date(until);
+  const day = date.toDateString() === new Date().toDateString() ? "היום" : "מחר";
+  return `${day} ב-${date.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function limitText({ kind, until }) {
+  const name = kind === "day" ? "המכסה היומית נגמרה" : kind === "minute" ? "הגענו למגבלת הבקשות לדקה" : "הגענו למגבלת השימוש";
+  if (!until) return `${name}. זמן השחרור לא ידוע, נסו שוב מאוחר יותר.`;
+  if (until <= Date.now()) return "המגבלה השתחררה, אפשר לנסות שוב.";
+  return `${name}. תשתחרר ${formatWait(until)}.`;
+}
+
 const modelLabel = (id) => id.replace(/^gemini-/, "Gemini ").replace(/-preview$/, "").replace(/-/g, " ");
 
 // task: "chat" | "feedback". onModel is called with each model the server is waiting for.
@@ -331,7 +383,12 @@ async function callGemini(messages, system, task, onModel) {
     const response = await fetch("/api/gemini", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, system, task, skip: Object.keys(readCooldown()) }),
+      body: JSON.stringify({
+        messages, system, task,
+        skip: Object.keys(readCooldown()),
+        limits: Object.entries(readLimits()).map(([model, l]) =>
+          ({ model, kind: l.kind, retryAfterSec: Math.ceil((l.until - Date.now()) / 1000) })),
+      }),
       signal: controller.signal
     });
     if (!response.ok) {
@@ -352,8 +409,17 @@ async function callGemini(messages, system, task, onModel) {
         if (!line) continue;
         const event = JSON.parse(line);
         if (event.type === "trying") onModel?.(event.model);
-        else if (event.type === "failed") setCooldown(event.model, true);
-        else if (event.type === "done") { setCooldown(event.model, false); return event.text; }
+        else if (event.type === "failed") {
+          // A known release time replaces the general 10-minute cooldown.
+          if (event.limit?.retryAfterSec) setLimit(event.model, event.limit);
+          else setCooldown(event.model, true);
+        }
+        else if (event.type === "done") { setCooldown(event.model, false); setLimit(event.model, null); return event.text; }
+        else if (event.type === "limit") {
+          const error = new Error("Rate limit");
+          error.limit = { kind: event.kind, until: event.retryAfterSec ? Date.now() + event.retryAfterSec * 1000 : null };
+          throw error;
+        }
         else if (event.type === "error") throw new Error(event.error);
       }
     }
@@ -464,6 +530,25 @@ async function callGemini(messages, system, task, onModel) {
       );
     }
 
+    function LimitsPanel() {
+      const limits = readLimits();
+      return (
+        <aside className="limits-panel" aria-label="מצב מגבלות השימוש">
+          <h3>מצב המודלים</h3>
+          {Object.entries(MODEL_QUOTAS).map(([model, quota]) => (
+            <div key={model} className="limits-row">
+              <div><bdi>{modelLabel(model)}</bdi></div>
+              <div className="limits-quota">{quota ? `${quota.rpm} לדקה · ${quota.rpd} ליום` : "מכסה לא ידועה"}</div>
+              {limits[model]
+                ? <div className="limits-blocked">{limits[model].kind === "day" ? "מגבלה יומית" : "מגבלה זמנית"}, ישתחרר {formatWait(limits[model].until)}</div>
+                : <div className="limits-ok">לא זוהתה מגבלה</div>}
+            </div>
+          ))}
+          <p className="limits-note">מוצג רק מה שזוהה בדפדפן הזה. המכסה משותפת לכל משתמשי האתר.</p>
+        </aside>
+      );
+    }
+
     function NLPractice() {
       const [screen, setScreen] = useState("home");
       const [selectedClient, setSelectedClient] = useState(null);
@@ -479,6 +564,13 @@ async function callGemini(messages, system, task, onModel) {
       const [feedbackLoading, setFeedbackLoading] = useState(false);
       const [feedbackError, setFeedbackError] = useState(null);
       const [showExitConfirm, setShowExitConfirm] = useState(false);
+      const [, setTick] = useState(0);
+
+      // Keeps the limit countdowns moving.
+      useEffect(() => {
+        const id = setInterval(() => setTick((t) => t + 1), 1000);
+        return () => clearInterval(id);
+      }, []);
 
       const scrollRef = useRef(null);
       const timerRef = useRef(null);
@@ -536,7 +628,7 @@ async function callGemini(messages, system, task, onModel) {
           setMessages(messages);
           setApiHistory(apiHistory);
           setInput(text);
-          setChatError("לא התקבלה תשובה. ההודעה חזרה לתיבה, אפשר לשלוח שוב.");
+          setChatError(err.limit ? { limit: err.limit } : "לא התקבלה תשובה. ההודעה חזרה לתיבה, אפשר לשלוח שוב.");
         } finally {
           setSending(false);
         }
@@ -552,7 +644,7 @@ async function callGemini(messages, system, task, onModel) {
           const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
           setFeedback(parsed);
         } catch (err) {
-          setFeedbackError("לא ניתן להפיק משוב כרגע.");
+          setFeedbackError(err.limit ? { limit: err.limit } : "לא ניתן להפיק משוב כרגע.");
         } finally {
           setFeedbackLoading(false);
         }
@@ -666,7 +758,7 @@ async function callGemini(messages, system, task, onModel) {
 
               {chatError && (
                 <div className="chat-error" role="alert">
-                  <Icon name="alert-circle" size={15} /> {chatError}
+                  <Icon name="alert-circle" size={15} /> {chatError.limit ? limitText(chatError.limit) : chatError}
                 </div>
               )}
 
@@ -730,7 +822,7 @@ async function callGemini(messages, system, task, onModel) {
               ) : feedbackError ? (
                 <div className="fb-section">
                   <h3>שגיאה בהפקת המשוב</h3>
-                  <p className="summary-text">{feedbackError}</p>
+                  <p className="summary-text">{feedbackError.limit ? limitText(feedbackError.limit) : feedbackError}</p>
                 </div>
               ) : (
                 <>
@@ -849,6 +941,8 @@ async function callGemini(messages, system, task, onModel) {
               </div>
             </section>
           )}
+
+          {(screen === "chat" || screen === "summary") && <LimitsPanel />}
         </div>
       );
     }
