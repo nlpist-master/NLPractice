@@ -638,6 +638,7 @@ async function callGemini(messages, system, task, onModel) {
         clearInterval(timerRef.current);
         setScreen("summary");
         setFeedbackLoading(true);
+        setFeedbackError(null);
         const transcript = messages.map((m) => `${m.role}: ${m.text}`).join("\n");
         try {
           const raw = await callGemini([{ role: "user", content: transcript }], buildFeedbackPrompt(selectedClient), "feedback");
@@ -823,6 +824,15 @@ async function callGemini(messages, system, task, onModel) {
                 <div className="fb-section">
                   <h3>שגיאה בהפקת המשוב</h3>
                   <p className="summary-text">{feedbackError.limit ? limitText(feedbackError.limit) : feedbackError}</p>
+                  {/* Disabled while a known limit is still counting down. */}
+                  <button
+                    className="choose-btn"
+                    onClick={endSession}
+                    disabled={feedbackError.limit?.until > Date.now()}
+                    style={feedbackError.limit?.until > Date.now() ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                  >
+                    נסה שוב
+                  </button>
                 </div>
               ) : (
                 <>
